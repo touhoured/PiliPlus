@@ -1,0 +1,14 @@
+--- a/lib/utils/storage.dart
++++ b/lib/utils/storage.dart
+@@ -1,2 +1,3 @@
+ import 'dart:convert';
++import 'dart:io' show Platform;
+ import 'dart:typed_data';
+@@ -27,3 +28,6 @@
+   static Future<void> init() async {
+-    Hive.init(path.join(appSupportDirPath, 'hive'));
++    final dataDir = Platform.isWindows
++        ? path.dirname(Platform.resolvedExecutable)
++        : appSupportDirPath;
++    Hive.init(path.join(dataDir, 'hive'));
+     regAdapter();

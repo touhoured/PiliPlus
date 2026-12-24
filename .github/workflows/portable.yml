@@ -22,6 +22,7 @@ jobs:
       contents: write
     outputs:
       tag: ${{ steps.release.outputs.tag }}
+      publish: ${{ steps.release.outputs.publish }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -40,24 +41,17 @@ jobs:
             git commit -m "Sync $UPSTREAM main"
             git push origin HEAD:windows-portable
           fi
-      - name: Prepare portable tag from latest stable release
+      - name: Check latest stable release
         id: release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           tag=$(gh api "repos/$UPSTREAM/releases/latest" --jq .tag_name)
           published=$(gh release list -R "$GITHUB_REPOSITORY" --json tagName --jq '.[].tagName')
-          if grep -Fxq -- "$tag" <<< "$published"; then
+          if ! grep -Fxq -- "$tag" <<< "$published"; then
+            echo "publish=true" >> "$GITHUB_OUTPUT"
+          elif [[ "$GITHUB_EVENT_NAME" == schedule ]]; then
             exit 0
-          fi
-          if ! git show-ref --verify --quiet "refs/tags/$tag"; then
-            git fetch --no-tags upstream "refs/tags/$tag"
-            git switch --detach FETCH_HEAD
-            git diff --binary upstream/main windows-portable -- . ':!.github/workflows' | git apply --index -C1
-            git restore --source=windows-portable --staged --worktree .github/workflows
-            git commit -m "Windows portable $tag"
-            git tag "$tag"
-            git push origin "refs/tags/$tag"
           fi
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
 
@@ -68,9 +62,16 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
+          repository: ${{ env.UPSTREAM }}
           ref: refs/tags/${{ needs.sync.outputs.tag }}
           fetch-depth: 0
           persist-credentials: false
+      - uses: actions/checkout@v7
+        with:
+          path: portable-patches
+          sparse-checkout: .github/patches
+          persist-credentials: false
+      - run: git apply portable-patches/.github/patches/hive.patch
       - run: choco install unzip -y
       - uses: subosito/flutter-action@v2
         with:
@@ -87,6 +88,7 @@ jobs:
 
   publish:
     needs: [sync, build]
+    if: needs.sync.outputs.publish == 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -101,5 +103,5 @@ jobs:
           GH_REPO: ${{ github.repository }}
           TAG: ${{ needs.sync.outputs.tag }}
         run: |
-          gh release create "$TAG" --verify-tag --title "$TAG" \
-            --notes "Windows x64 便携版，解压到可写目录后运行。用户数据保存在程序旁的 UserData 目录。更新时请保留该目录。上游说明：https://github.com/$UPSTREAM/releases/tag/$TAG" *.zip
+          gh release create "$TAG" --target "$GITHUB_SHA" --title "$TAG" \
+            --notes "Windows x64 便携版，解压到可写目录后运行。仅 Hive 数据保存在程序旁的 hive 目录。旧便携版用户请在退出程序后将 UserData/hive 移到程序旁。上游说明：https://github.com/$UPSTREAM/releases/tag/$TAG" *.zip
