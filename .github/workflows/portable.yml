@@ -46,7 +46,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           tag=$(gh api "repos/$UPSTREAM/releases/latest" --jq .tag_name)
-          published=$(gh release list --json tagName --jq '.[].tagName')
+          published=$(gh release list -R "$GITHUB_REPOSITORY" --json tagName --jq '.[].tagName')
           if grep -Fxq -- "$tag" <<< "$published"; then
             exit 0
           fi
