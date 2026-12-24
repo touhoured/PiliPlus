@@ -1,4 +1,4 @@
-name: Sync and release Windows portable
+name: Release Windows portable
 
 on:
   schedule:
@@ -16,31 +16,12 @@ env:
   UPSTREAM: bggRGjQaUbCoE/PiliPlus
 
 jobs:
-  sync:
+  check:
     runs-on: ubuntu-latest
-    permissions:
-      contents: write
     outputs:
       tag: ${{ steps.release.outputs.tag }}
       publish: ${{ steps.release.outputs.publish }}
     steps:
-      - uses: actions/checkout@v7
-        with:
-          ref: windows-portable
-          fetch-depth: 0
-      - name: Merge upstream without its workflows
-        run: |
-          git config user.name 'github-actions[bot]'
-          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          git remote add upstream "https://github.com/$UPSTREAM.git"
-          git fetch --no-tags upstream main
-          base=$(git merge-base HEAD upstream/main)
-          if ! git merge-base --is-ancestor upstream/main HEAD; then
-            git merge --no-ff --no-commit -s ours upstream/main
-            git diff --binary "$base" upstream/main -- . ':!.github/workflows' | git apply --3way --allow-empty
-            git commit -m "Sync $UPSTREAM main"
-            git push origin HEAD:windows-portable
-          fi
       - name: Check latest stable release
         id: release
         env:
@@ -56,14 +37,14 @@ jobs:
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
 
   build:
-    needs: sync
-    if: needs.sync.outputs.tag != ''
+    needs: check
+    if: needs.check.outputs.tag != ''
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v7
         with:
           repository: ${{ env.UPSTREAM }}
-          ref: refs/tags/${{ needs.sync.outputs.tag }}
+          ref: refs/tags/${{ needs.check.outputs.tag }}
           fetch-depth: 0
           persist-credentials: false
       - uses: actions/checkout@v7
@@ -87,8 +68,8 @@ jobs:
           path: PiliPlus_windows_*.zip
 
   publish:
-    needs: [sync, build]
-    if: needs.sync.outputs.publish == 'true'
+    needs: [check, build]
+    if: needs.check.outputs.publish == 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -101,7 +82,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          TAG: ${{ needs.sync.outputs.tag }}
+          TAG: ${{ needs.check.outputs.tag }}
         run: |
           gh release create "$TAG" --target "$GITHUB_SHA" --title "$TAG" \
             --notes "Windows x64 便携版，解压到可写目录后运行。仅 Hive 数据保存在程序旁的 hive 目录。旧便携版用户请在退出程序后将 UserData/hive 移到程序旁。上游说明：https://github.com/$UPSTREAM/releases/tag/$TAG" *.zip
